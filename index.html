@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Arrows Blast</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f6f4ef">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f6f4ef;font-family:system-ui,sans-serif;color:#222;display:flex;flex-direction:column;align-items:center;min-height:100vh;user-select:none}
+#top{width:min(94vw,560px);display:flex;justify-content:space-between;align-items:center;padding:12px 0;font-weight:700}
+#lives{font-size:24px;letter-spacing:3px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:8px 14px;background:#222;color:#fff;cursor:pointer}
+button.alt{background:#e82020}
+canvas{background:#fff;border-radius:16px;box-shadow:0 4px 18px #0002;touch-action:none;width:min(94vw,560px);height:min(94vw,560px)}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#fffd;flex-direction:column;gap:16px;font-size:28px;font-weight:800;text-align:center}
+</style></head><body>
+<div id="top"><div>Niveau <span id="lv">1</span></div><div id="lives"></div><div><button id="hint" class="alt">💡 Indice</button> <button id="rst">↺</button></div></div>
+<canvas id="c" width="1000" height="1000"></canvas>
+<div id="msg"><div id="mt"></div><button id="mb">Continuer</button></div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),W=1000;
+const D=[[0,-1],[1,0],[0,1],[-1,0]];
+let level=1,N,arrows,lives,hintId=null,state='play';
+const $=id=>document.getElementById(id);
+
+function gen(n){
+  const occ=Array.from({length:n},()=>Array(n).fill(0)); // 0 free,1 occupied,2 reserved
+  const res=[];
+  const inb=(x,y)=>x>=0&&y>=0&&x<n&&y<n;
+  const cells=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)cells.push([x,y]);
+  cells.sort(()=>Math.random()-.5);
+  for(const [sx,sy] of cells){
+    if(occ[sy][sx])continue;
+    const path=[[sx,sy]];const used=new Set([sx+','+sy]);
+    const len=2+Math.floor(Math.random()*Math.min(8,n));
+    let lastDir=-1;
+    while(path.length<len){
+      const [x,y]=path[path.length-1];
+      const opts=[0,1,2,3].filter(d=>{const nx=x+D[d][0],ny=y+D[d][1];return inb(nx,ny)&&!occ[ny][nx]&&!used.has(nx+','+ny)});
+      if(!opts.length)break;
+      // prefer straight lines
+      let d=(opts.includes(lastDir)&&Math.random()<.6)?lastDir:opts[Math.floor(Math.random()*opts.length)];
+      path.push([x+D[d][0],y+D[d][1]]);used.add((x+D[d][0])+','+(y+D[d][1]));lastDir=d;
+    }
+    if(path.length<2)continue;
+    const [hx,hy]=path[path.length-1],[px,py]=path[path.length-2];
+    const dir=D.findIndex(d=>d[0]==hx-px&&d[1]==hy-py);
+    path.forEach(([x,y])=>occ[y][x]=1);
+    let x=hx+D[dir][0],y=hy+D[dir][1];
+    while(inb(x,y)){if(!occ[y][x])occ[y][x]=2;x+=D[dir][0];y+=D[dir][1]}
+    res.push({path,dir,id:res.length,t:0,anim:false,shake:0,gone:false});
+  }
+  return res;
+}
+function rayBlocked(a){
+  const [hx,hy]=a.path[a.path.length-1];let x=hx+D[a.dir][0],y=hy+D[a.dir][1];
+  while(x>=0&&y>=0&&x<N&&y<N){
+    for(const b of arrows)if(!b.gone&&b!==a&&b.path.some(p=>p[0]==x&&p[1]==y))return true;
+    x+=D[a.dir][0];y+=D[a.dir][1];
+  }
+  return false;
+}
+function start(){
+  N=Math.min(5+level,14);
+  arrows=gen(N);lives=3;hintId=null;state='play';
+  $('lv').textContent=level;updLives();
+}
+function updLives(){$('lives').textContent='❤️'.repeat(lives)+'🖤'.repeat(3-lives)}
+function pts(a){ // full polyline in grid coords, with exit extension
+  const p=a.path.map(q=>[q[0]+.5,q[1]+.5]);
+  const [x,y]=p[p.length-1];
+  for(let i=1;i<=N+a.path.length+2;i++)p.push([x+D[a.dir][0]*i,y+D[a.dir][1]*i]);
+  return p;
+}
+function window_(p,from,to){ // sub-polyline between distances (unit segments)
+  const out=[];
+  for(let i=0;i<p.length-1;i++){
+    const s=i,e=i+1;
+    if(e<=from||s>=to)continue;
+    const a=Math.max(from,s)-s,b=Math.min(to,e)-s;
+    const [x0,y0]=p[i],[x1,y1]=p[i+1];
+    const A=[x0+(x1-x0)*a,y0+(y1-y0)*a],B=[x0+(x1-x0)*b,y0+(y1-y0)*b];
+    if(!out.length)out.push(A);out.push(B);
+  }
+  return out;
+}
+function draw(){
+  g.clearRect(0,0,W,W);
+  const m=40,cs=(W-2*m)/N;
+  g.fillStyle='#ddd';
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){g.beginPath();g.arc(m+(x+.5)*cs,m+(y+.5)*cs,4,0,7);g.fill()}
+  g.lineCap='round';g.lineJoin='round';
+  for(const a of arrows){
+    if(a.gone)continue;
+    const p=pts(a),L=a.path.length-1;
+    let w=window_(p,a.t,a.t+L);
+    if(w.length<2)continue;
+    let col=a.id===hintId?'#e82020':'#111';
+    let ox=0;if(a.shake>0)ox=Math.sin(a.shake*1.2)*8,col='#e82020';
+    g.strokeStyle=g.fillStyle=col;g.lineWidth=cs*.2;
+    g.beginPath();
+    w.forEach(([x,y],i)=>{const X=m+x*cs+ox,Y=m+y*cs;i?g.lineTo(X,Y):g.moveTo(X,Y)});
+    g.stroke();
+    // arrowhead
+    const [hx,hy]=w[w.length-1],[qx,qy]=w[w.length-2];
+    let dx=hx-qx,dy=hy-qy;const l=Math.hypot(dx,dy)||1;dx/=l;dy/=l;
+    const X=m+hx*cs+ox,Y=m+hy*cs,s=cs*.32;
+    g.beginPath();
+    g.moveTo(X+dx*s*1.1,Y+dy*s*1.1);
+    g.lineTo(X-dx*s*.2-dy*s,Y-dy*s*.2+dx*s);
+    g.lineTo(X-dx*s*.2+dy*s,Y-dy*s*.2-dx*s);
+    g.closePath();g.fill();
+  }
+}
+function tick(){
+  for(const a of arrows){
+    if(a.anim){a.t+=.45;if(a.t>N+a.path.length+1){a.gone=true;a.anim=false;check()}}
+    if(a.shake>0)a.shake--;
+  }
+  draw();requestAnimationFrame(tick);
+}
+function check(){
+  if(state==='play'&&arrows.every(a=>a.gone)){
+    state='win';show('Niveau '+level+' terminé ! 🎉','Niveau suivant',()=>{level++;start()});
+  }
+}
+function show(t,b,f){$('mt').textContent=t;$('mb').textContent=b;$('mb').onclick=()=>{$('msg').style.display='none';f()};$('msg').style.display='flex'}
+function hit(a){
+  if(state!=='play'||a.anim)return;
+  hintId=null;
+  if(rayBlocked(a)){
+    a.shake=20;lives--;updLives();
+    if(lives<=0){state='lose';show('Perdu 💥','Rejouer',()=>start())}
+  }else a.anim=true;
+}
+function pick(e){
+  const r=cv.getBoundingClientRect(),k=W/r.width;
+  const px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k;
+  const m=40,cs=(W-2*m)/N;
+  let best=null,bd=cs*.45;
+  for(const a of arrows){
+    if(a.gone||a.anim)continue;
+    const p=pts(a),w=window_(p,a.t,a.t+a.path.length-1);
+    for(let i=0;i<w.length-1;i++){
+      const [x0,y0]=w[i].map(v=>m+v*cs),[x1,y1]=w[i+1].map(v=>m+v*cs);
+      const dx=x1-x0,dy=y1-y0,l2=dx*dx+dy*dy||1;
+      let t=Math.max(0,Math.min(1,((px-x0)*dx+(py-y0)*dy)/l2));
+      const d=Math.hypot(px-x0-t*dx,py-y0-t*dy);
+      if(d<bd){bd=d;best=a}
+    }
+  }
+  if(best)hit(best);
+}
+cv.addEventListener('pointerdown',pick);
+$('hint').onclick=()=>{const f=arrows.find(a=>!a.gone&&!a.anim&&!rayBlocked(a));if(f)hintId=f.id};
+$('rst').onclick=()=>start();
+start();tick();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
