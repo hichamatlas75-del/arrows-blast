@@ -20,6 +20,7 @@ canvas{background:#16122e;border-radius:18px;box-shadow:0 0 30px #8b5cf655,0 4px
 #msg{white-space:pre-line;color:#fff;position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#0c0a1cd9;flex-direction:column;gap:16px;font-size:28px;font-weight:800;text-align:center}
 </style></head><body>
 <div id="top"><div>Niv. <span id="lv">1</span> · ⭐ <span id="sc">0</span><span id="cb" style="color:#fc0"></span></div><div id="lives"></div><div><button id="hint" class="alt">💡 Indice</button> <button id="rst">↺</button> <button id="lvls">📋</button> <button id="snd">🔊</button></div></div>
+<div id="tm" style="width:min(94vw,560px);display:flex;justify-content:space-between;padding-bottom:8px;font-weight:700;font-variant-numeric:tabular-nums"><span>⏱ <span id="clk">0:00.0</span></span><span>🏆 Record : <span id="rec">--</span></span></div>
 <canvas id="c" width="1000" height="1000"></canvas>
 <div id="pick"><div style="font-size:22px;font-weight:800">Choisir le niveau</div><div id="grid"></div><button id="pc">Fermer</button></div>
 <div id="msg"><div id="mt"></div><button id="mb">Continuer</button></div>
@@ -28,6 +29,10 @@ const cv=document.getElementById('c'),g=cv.getContext('2d'),W=1000;
 const D=[[0,-1],[1,0],[0,1],[-1,0]];
 
 const SV=JSON.parse(localStorage.getItem('arrowsSave')||'{}');
+const REC=JSON.parse(localStorage.getItem('arrowsRec')||'{}');
+let tStart=0,tEnd=0;
+const fmt=ms=>{const t=Math.floor(ms/100),m=Math.floor(t/600),sec=Math.floor(t%600/10);return m+':'+String(sec).padStart(2,'0')+'.'+t%10};
+function updRec(){$('rec').textContent=REC[level]!=null?fmt(REC[level]):'--'}
 let level=SV.level||1,best=SV.best||1,N,arrows,lives,hintId=null,state='play',score=SV.score||0,combo=0,comboT=0,parts=[],rings=[],shk=0,stars=[];
 const $=id=>document.getElementById(id);
 const PAL=['#ff4d6d','#ffb703','#4cc9f0','#80ed99','#c77dff','#ff8fab','#ffd166'];
@@ -123,7 +128,7 @@ function rayBlocked(a){
 function start(full=true){
   N=Math.min(6+Math.floor(level*.7),24);
   arrows=gen(N);lives=3;hintId=null;state='play';parts=[];rings=[];combo=0;
-  save();
+  save();tStart=0;tEnd=0;updRec();
   stars=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*W,r:Math.random()*2+.5,s:Math.random()*.02+.005,p:Math.random()*6}));
   $('lv').textContent=level;updLives();updScore();
 }
@@ -179,6 +184,7 @@ function draw(time){
   g.restore();
 }
 function tick(time){
+  $('clk').textContent=tStart?fmt((tEnd||performance.now())-tStart):'0:00.0';
   const m=40,cs=(W-2*m)/N;
   for(const a of arrows){
     if(a.anim){
@@ -194,17 +200,20 @@ function tick(time){
 }
 function check(){
   if(state==='play'&&arrows.every(a=>a.gone)){
-    state='win';SFX.win();
+    state='win';SFX.win();tEnd=performance.now();
+    const el=Math.round(tEnd-tStart);let nr=false;
+    if(REC[level]==null||el<REC[level]){REC[level]=el;nr=true;try{localStorage.setItem('arrowsRec',JSON.stringify(REC))}catch(e){}updRec()}
+    const tmsg='\n⏱ '+fmt(el)+(nr?'  🏆 Nouveau record !':'  (record '+fmt(REC[level])+')');
     for(let i=0;i<8;i++)setTimeout(()=>burst(Math.random()*W,Math.random()*W*.7,PAL[i%PAL.length],30),i*120);
     score+=100*level;updScore();best=Math.max(best,level+1);save();
-    show('Niveau '+level+' terminé ! 🎉\nScore '+score,'Niveau suivant',()=>{level++;start(false)});
+    show('Niveau '+level+' terminé ! 🎉\nScore '+score+tmsg,'Niveau suivant',()=>{level++;start(false)});
   }
 }
 function show(t,b,f){$('mt').innerText=t;$('mb').textContent=b;$('mb').onclick=()=>{ac();$('msg').style.display='none';f()};setTimeout(()=>$('msg').style.display='flex',700)}
 function center(a){const m=40,cs=(W-2*m)/N,[x,y]=a.path[a.path.length-1];return[m+(x+.5)*cs,m+(y+.5)*cs]}
 function hit(a){
   if(state!=='play'||a.anim)return;
-  ac();hintId=null;
+  ac();hintId=null;if(!tStart)tStart=performance.now();
   if(rayBlocked(a)){
     a.shake=22;lives--;combo=0;updLives();updScore();shk=30;SFX.err();
     if(navigator.vibrate)navigator.vibrate(80);
