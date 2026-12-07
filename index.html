@@ -56,32 +56,58 @@ const SFX={
 };
 // ---- generation: harder with level (longer, twistier snakes, bigger grid)
 function gen(n){
+  // Ordre de placement = ordre inverse de retrait. Un nouveau serpent ne doit pas
+  // avoir son rayon bloqué par un serpent déjà posé -> toujours soluble, mais très dense
+  // avec de longues chaînes de dépendances.
   const occ=Array.from({length:n},()=>Array(n).fill(0)),res=[];
   const inb=(x,y)=>x>=0&&y>=0&&x<n&&y<n;
-  const maxLen=Math.min(4+level*2,n*3),minLen=Math.min(2+Math.floor(level/2),8);
-  const twist=Math.min(.25+level*.06,.8);
-  for(let pass=0;pass<3;pass++){
+  const maxLen=Math.min(5+Math.floor(level/2),16),twist=Math.min(.35+level*.02,.85);
+  const rayClear=(path)=>{
+    const [hx,hy]=path[path.length-1],[px,py]=path[path.length-2];
+    const dir=D.findIndex(d=>d[0]==hx-px&&d[1]==hy-py);
+    let x=hx+D[dir][0],y=hy+D[dir][1];
+    const own=new Set(path.map(p=>p[0]+','+p[1]));
+    while(inb(x,y)){if(occ[y][x]||own.has(x+','+y))return -1;x+=D[dir][0];y+=D[dir][1]}
+    return dir;
+  };
+  for(let pass=0;pass<4;pass++){
+    const minLen=pass<2?Math.min(3+Math.floor(level/8),8):2;
     const cells=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)cells.push([x,y]);
     cells.sort(()=>Math.random()-.5);
     for(const [sx,sy] of cells){
       if(occ[sy][sx])continue;
-      const path=[[sx,sy]],used=new Set([sx+','+sy]);
-      const len=minLen+Math.floor(Math.random()*(maxLen-minLen+1))*(pass?0.5:1)|0;
-      let last=-1;
-      while(path.length<len){
-        const [x,y]=path[path.length-1];
-        const opts=[0,1,2,3].filter(d=>{const nx=x+D[d][0],ny=y+D[d][1];return inb(nx,ny)&&!occ[ny][nx]&&!used.has(nx+','+ny)});
-        if(!opts.length)break;
-        const d=(opts.includes(last)&&Math.random()>twist)?last:opts[Math.floor(Math.random()*opts.length)];
-        const nx=x+D[d][0],ny=y+D[d][1];path.push([nx,ny]);used.add(nx+','+ny);last=d;
+      let bestC=null;
+      for(let attempt=0;attempt<10;attempt++){
+        const path=[[sx,sy]],used=new Set([sx+','+sy]);
+        const len=minLen+Math.floor(Math.random()*(maxLen-minLen+1));
+        let last=-1;
+        while(path.length<len){
+          const [x,y]=path[path.length-1];
+          const opts=[0,1,2,3].filter(d=>{const nx=x+D[d][0],ny=y+D[d][1];return inb(nx,ny)&&!occ[ny][nx]&&!used.has(nx+','+ny)});
+          if(!opts.length)break;
+          const d=(opts.includes(last)&&Math.random()>twist)?last:opts[Math.floor(Math.random()*opts.length)];
+          const nx=x+D[d][0],ny=y+D[d][1];path.push([nx,ny]);used.add(nx+','+ny);last=d;
+        }
+        // essayer de tronquer / inverser jusqu'à obtenir un rayon libre
+        let ok=null;
+        for(const base of [path,path.slice().reverse()]){
+          for(let k=base.length;k>=2&&!ok;k--){
+            const p=base.slice(0,k);
+            if(k<minLen&&pass<2)break;
+            const dir=rayClear(p);if(dir>=0)ok={p,dir};
+          }
+          if(ok)break;
+        }
+        if(!ok)continue;
+        // privilégier les rayons longs (=> plus de dépendances) sans bloquer le remplissage
+        const [hx,hy]=ok.p[ok.p.length-1];
+        ok.rl=D[ok.dir][0]?(D[ok.dir][0]>0?n-1-hx:hx):(D[ok.dir][1]>0?n-1-hy:hy);
+        if(!bestC||ok.rl+ok.p.length*.3>bestC.rl+bestC.p.length*.3)bestC=ok;
       }
-      if(path.length<2)continue;
-      const [hx,hy]=path[path.length-1],[px,py]=path[path.length-2];
-      const dir=D.findIndex(d=>d[0]==hx-px&&d[1]==hy-py);
-      path.forEach(([x,y])=>occ[y][x]=1);
-      let x=hx+D[dir][0],y=hy+D[dir][1];
-      while(inb(x,y)){if(!occ[y][x])occ[y][x]=2;x+=D[dir][0];y+=D[dir][1]}
-      res.push({path,dir,id:res.length,t:0,anim:false,shake:0,gone:false,col:PAL[Math.floor(Math.random()*PAL.length)]});
+      if(bestC){const ok=bestC;
+        ok.p.forEach(([x,y])=>occ[y][x]=1);
+        res.push({path:ok.p,dir:ok.dir,id:res.length,t:0,anim:false,shake:0,gone:false,col:PAL[Math.floor(Math.random()*PAL.length)]});
+      }
     }
   }
   return res;
@@ -95,7 +121,7 @@ function rayBlocked(a){
   return false;
 }
 function start(full=true){
-  N=Math.min(5+Math.floor(level*1.2),16);
+  N=Math.min(6+Math.floor(level*.7),24);
   arrows=gen(N);lives=3;hintId=null;state='play';parts=[];rings=[];combo=0;
   save();
   stars=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*W,r:Math.random()*2+.5,s:Math.random()*.02+.005,p:Math.random()*6}));
