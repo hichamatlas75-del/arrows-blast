@@ -30,7 +30,7 @@ const D=[[0,-1],[1,0],[0,1],[-1,0]];
 
 const SV=JSON.parse(localStorage.getItem('arrowsSave')||'{}');
 const REC=JSON.parse(localStorage.getItem('arrowsRec')||'{}');
-let tStart=0,tEnd=0;
+let tStart=0,tEnd=0,hints=3;
 const fmt=ms=>{const t=Math.floor(ms/100),m=Math.floor(t/600),sec=Math.floor(t%600/10);return m+':'+String(sec).padStart(2,'0')+'.'+t%10};
 function updRec(){$('rec').textContent=REC[level]!=null?fmt(REC[level]):'--'}
 let level=SV.level||1,best=SV.best||1,N,arrows,lives,hintId=null,state='play',score=SV.score||0,combo=0,comboT=0,parts=[],rings=[],shk=0,stars=[];
@@ -66,7 +66,7 @@ function gen(n){
   // avec de longues chaînes de dépendances.
   const occ=Array.from({length:n},()=>Array(n).fill(0)),res=[];
   const inb=(x,y)=>x>=0&&y>=0&&x<n&&y<n;
-  const maxLen=Math.min(5+Math.floor(level/2),16),twist=Math.min(.35+level*.02,.85);
+  const maxLen=Math.min(4+Math.floor(level/3),12),twist=Math.min(.35+level*.02,.85);
   const rayClear=(path)=>{
     const [hx,hy]=path[path.length-1],[px,py]=path[path.length-2];
     const dir=D.findIndex(d=>d[0]==hx-px&&d[1]==hy-py);
@@ -76,13 +76,13 @@ function gen(n){
     return dir;
   };
   for(let pass=0;pass<4;pass++){
-    const minLen=pass<2?Math.min(3+Math.floor(level/8),8):2;
+    const minLen=pass<2?Math.min(3+Math.floor(level/10),6):2;
     const cells=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)cells.push([x,y]);
     cells.sort(()=>Math.random()-.5);
     for(const [sx,sy] of cells){
       if(occ[sy][sx])continue;
       let bestC=null;
-      for(let attempt=0;attempt<10;attempt++){
+      for(let attempt=0;attempt<16;attempt++){
         const path=[[sx,sy]],used=new Set([sx+','+sy]);
         const len=minLen+Math.floor(Math.random()*(maxLen-minLen+1));
         let last=-1;
@@ -107,7 +107,7 @@ function gen(n){
         // privilégier les rayons longs (=> plus de dépendances) sans bloquer le remplissage
         const [hx,hy]=ok.p[ok.p.length-1];
         ok.rl=D[ok.dir][0]?(D[ok.dir][0]>0?n-1-hx:hx):(D[ok.dir][1]>0?n-1-hy:hy);
-        if(!bestC||ok.rl+ok.p.length*.3>bestC.rl+bestC.p.length*.3)bestC=ok;
+        if(!bestC||ok.rl*1.5+ok.p.length*.3>bestC.rl*1.5+bestC.p.length*.3)bestC=ok;
       }
       if(bestC){const ok=bestC;
         ok.p.forEach(([x,y])=>occ[y][x]=1);
@@ -126,14 +126,14 @@ function rayBlocked(a){
   return false;
 }
 function start(full=true){
-  N=Math.min(6+Math.floor(level*.7),24);
-  arrows=gen(N);lives=3;hintId=null;state='play';parts=[];rings=[];combo=0;
+  N=Math.min(7+Math.floor(level*.8),26);
+  arrows=gen(N);lives=level>=60?1:level>=25?2:3;hints=3;hintId=null;state='play';parts=[];rings=[];combo=0;
   save();tStart=0;tEnd=0;updRec();
   stars=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*W,r:Math.random()*2+.5,s:Math.random()*.02+.005,p:Math.random()*6}));
   $('lv').textContent=level;updLives();updScore();
 }
 function save(){try{localStorage.setItem('arrowsSave',JSON.stringify({level,best:Math.max(best,level),score}))}catch(e){}best=Math.max(best,level)}
-function updLives(){$('lives').textContent='❤️'.repeat(lives)+'🖤'.repeat(3-lives)}
+function updLives(){const mx=level>=60?1:level>=25?2:3;$('lives').textContent='❤️'.repeat(lives)+'🖤'.repeat(mx-lives);$('hint').textContent='💡 '+hints}
 function updScore(){$('sc').textContent=score;$('cb').textContent=combo>1?'  x'+combo:''}
 function pts(a){
   const p=a.path.map(q=>[q[0]+.5,q[1]+.5]),[x,y]=p[p.length-1];
@@ -240,7 +240,7 @@ function pick(e){
   if(best)hit(best);
 }
 cv.addEventListener('pointerdown',pick);
-$('hint').onclick=()=>{ac();const f=arrows.find(a=>!a.gone&&!a.anim&&!rayBlocked(a));if(f){hintId=f.id;SFX.hint()}};
+$('hint').onclick=()=>{ac();if(hints<=0||state!=='play')return;const f=arrows.find(a=>!a.gone&&!a.anim&&!rayBlocked(a));if(f){hintId=f.id;hints--;updLives();SFX.hint()}};
 $('rst').onclick=()=>{ac();start(false)};
 $('snd').onclick=()=>{muted=!muted;$('snd').textContent=muted?'🔇':'🔊'};
 function openPick(){const gr=$('grid');gr.innerHTML='';
