@@ -13,7 +13,7 @@ body{margin:0;background:linear-gradient(160deg,#1b1740,#3a1c5e 55%,#0f3a5c);bac
 #lives{font-size:24px;letter-spacing:3px}
 button{font:inherit;box-shadow:0 2px 8px #0005;font-weight:700;border:0;border-radius:12px;padding:8px 14px;background:#6d4aff;color:#fff;cursor:pointer}
 button.alt{background:#e82020}
-canvas{background:#16122e;border-radius:18px;box-shadow:0 0 30px #8b5cf655,0 4px 18px #0006;touch-action:none;width:min(94vw,560px);height:min(94vw,560px)}
+canvas{aspect-ratio:1;height:auto!important;background:#16122e;border-radius:18px;box-shadow:0 0 30px #8b5cf655,0 4px 18px #0006;touch-action:none;width:min(94vw,560px)}
 #pick{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;gap:14px;background:#0c0a1cf2;padding:20px;z-index:5;overflow:auto}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:8px;width:min(94vw,520px)}
 #grid button{padding:12px 0;background:#2c2560}#grid button.done{background:#2a8a55}#grid button.cur{background:#e82020}
@@ -25,7 +25,7 @@ canvas{background:#16122e;border-radius:18px;box-shadow:0 0 30px #8b5cf655,0 4px
 <div id="pick"><div style="font-size:22px;font-weight:800">Choisir le niveau</div><div id="grid"></div><button id="pc">Fermer</button></div>
 <div id="msg"><div id="mt"></div><button id="mb">Continuer</button></div>
 <script>
-const cv=document.getElementById('c'),g=cv.getContext('2d'),W=1000;
+const cv=document.getElementById('c'),g=cv.getContext('2d'),W=1000,M=40;let H=1000,NX,NY;
 const D=[[0,-1],[1,0],[0,1],[-1,0]];
 
 const SV=JSON.parse(localStorage.getItem('arrowsSave')||'{}');
@@ -33,7 +33,7 @@ const REC=JSON.parse(localStorage.getItem('arrowsRec')||'{}');
 let tStart=0,tEnd=0,hints=3;
 const fmt=ms=>{const t=Math.floor(ms/100),m=Math.floor(t/600),sec=Math.floor(t%600/10);return m+':'+String(sec).padStart(2,'0')+'.'+t%10};
 function updRec(){$('rec').textContent=REC[level]!=null?fmt(REC[level]):'--'}
-let level=SV.level||1,best=SV.best||1,N,arrows,lives,hintId=null,state='play',score=SV.score||0,combo=0,comboT=0,parts=[],rings=[],shk=0,stars=[];
+let level=SV.level||1,best=SV.best||1,arrows,lives,hintId=null,state='play',score=SV.score||0,combo=0,comboT=0,parts=[],rings=[],shk=0,stars=[];
 const $=id=>document.getElementById(id);
 const PAL=['#ff4d6d','#ffb703','#4cc9f0','#80ed99','#c77dff','#ff8fab','#ffd166'];
 // ---- audio
@@ -60,12 +60,12 @@ const SFX={
   hint(){tone(1200,.1,'sine',.1)}
 };
 // ---- generation: harder with level (longer, twistier snakes, bigger grid)
-function gen(n){
+function gen(nx,ny){
   // Ordre de placement = ordre inverse de retrait. Un nouveau serpent ne doit pas
   // avoir son rayon bloqué par un serpent déjà posé -> toujours soluble, mais très dense
   // avec de longues chaînes de dépendances.
-  const occ=Array.from({length:n},()=>Array(n).fill(0)),res=[];
-  const inb=(x,y)=>x>=0&&y>=0&&x<n&&y<n;
+  const occ=Array.from({length:ny},()=>Array(nx).fill(0)),res=[];
+  const inb=(x,y)=>x>=0&&y>=0&&x<nx&&y<ny;
   const maxLen=Math.min(4+Math.floor(level/3),12),twist=Math.min(.35+level*.02,.85);
   const rayClear=(path)=>{
     const [hx,hy]=path[path.length-1],[px,py]=path[path.length-2];
@@ -77,7 +77,7 @@ function gen(n){
   };
   for(let pass=0;pass<4;pass++){
     const minLen=pass<2?Math.min(3+Math.floor(level/10),6):2;
-    const cells=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)cells.push([x,y]);
+    const cells=[];for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)cells.push([x,y]);
     cells.sort(()=>Math.random()-.5);
     for(const [sx,sy] of cells){
       if(occ[sy][sx])continue;
@@ -106,7 +106,7 @@ function gen(n){
         if(!ok)continue;
         // privilégier les rayons longs (=> plus de dépendances) sans bloquer le remplissage
         const [hx,hy]=ok.p[ok.p.length-1];
-        ok.rl=D[ok.dir][0]?(D[ok.dir][0]>0?n-1-hx:hx):(D[ok.dir][1]>0?n-1-hy:hy);
+        ok.rl=D[ok.dir][0]?(D[ok.dir][0]>0?nx-1-hx:hx):(D[ok.dir][1]>0?ny-1-hy:hy);
         if(!bestC||ok.rl*1.5+ok.p.length*.3>bestC.rl*1.5+bestC.p.length*.3)bestC=ok;
       }
       if(bestC){const ok=bestC;
@@ -119,17 +119,21 @@ function gen(n){
 }
 function rayBlocked(a){
   const [hx,hy]=a.path[a.path.length-1];let x=hx+D[a.dir][0],y=hy+D[a.dir][1];
-  while(x>=0&&y>=0&&x<N&&y<N){
+  while(x>=0&&y>=0&&x<NX&&y<NY){
     for(const b of arrows)if(!b.gone&&b!==a&&!b.anim&&b.path.some(p=>p[0]==x&&p[1]==y))return true;
     x+=D[a.dir][0];y+=D[a.dir][1];
   }
   return false;
 }
 function start(full=true){
-  N=Math.min(7+Math.floor(level*.8),26);
-  arrows=gen(N);lives=level>=60?1:level>=25?2:3;hints=3;hintId=null;state='play';parts=[];rings=[];combo=0;
+  const aw=Math.min(innerWidth*.94,560),ah=innerHeight-170;
+  const asp=Math.max(1,Math.min(2,ah/aw));
+  H=Math.round(W*asp);cv.height=H;cv.style.aspectRatio='1000/'+H;
+  NX=Math.min(7+Math.floor(level*.8),18);
+  NY=Math.floor((H-2*M)/((W-2*M)/NX));
+  arrows=gen(NX,NY);lives=level>=60?1:level>=25?2:3;hints=3;hintId=null;state='play';parts=[];rings=[];combo=0;
   save();tStart=0;tEnd=0;updRec();
-  stars=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*W,r:Math.random()*2+.5,s:Math.random()*.02+.005,p:Math.random()*6}));
+  stars=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*2+.5,s:Math.random()*.02+.005,p:Math.random()*6}));
   $('lv').textContent=level;updLives();updScore();
 }
 function save(){try{localStorage.setItem('arrowsSave',JSON.stringify({level,best:Math.max(best,level),score}))}catch(e){}best=Math.max(best,level)}
@@ -137,7 +141,7 @@ function updLives(){const mx=level>=60?1:level>=25?2:3;$('lives').textContent='�
 function updScore(){$('sc').textContent=score;$('cb').textContent=combo>1?'  x'+combo:''}
 function pts(a){
   const p=a.path.map(q=>[q[0]+.5,q[1]+.5]),[x,y]=p[p.length-1];
-  for(let i=1;i<=N+a.path.length+2;i++)p.push([x+D[a.dir][0]*i,y+D[a.dir][1]*i]);
+  for(let i=1;i<=Math.max(NX,NY)+a.path.length+2;i++)p.push([x+D[a.dir][0]*i,y+D[a.dir][1]*i]);
   return p;
 }
 function window_(p,from,to){
@@ -154,12 +158,12 @@ function burst(x,y,col,n=18){
   rings.push({x,y,r:10,l:1,c:col});
 }
 function draw(time){
-  const m=40,cs=(W-2*m)/N;
-  g.save();g.clearRect(0,0,W,W);
+  const m=M,cs=(W-2*M)/NX;
+  g.save();g.clearRect(0,0,W,H);
   if(shk>0){g.translate((Math.random()-.5)*shk,(Math.random()-.5)*shk);shk*=.88;if(shk<.5)shk=0}
   for(const s of stars){g.fillStyle='rgba(255,255,255,'+(.3+.4*Math.sin(time*s.s+s.p))+')';g.beginPath();g.arc(s.x,s.y,s.r,0,7);g.fill()}
   g.fillStyle='#3b3566';
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){g.beginPath();g.arc(m+(x+.5)*cs,m+(y+.5)*cs,3.5,0,7);g.fill()}
+  for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){g.beginPath();g.arc(m+(x+.5)*cs,m+(y+.5)*cs,3.5,0,7);g.fill()}
   g.lineCap='round';g.lineJoin='round';
   for(const a of arrows){
     if(a.gone)continue;
@@ -185,13 +189,13 @@ function draw(time){
 }
 function tick(time){
   $('clk').textContent=tStart?fmt((tEnd||performance.now())-tStart):'0:00.0';
-  const m=40,cs=(W-2*m)/N;
+  const m=M,cs=(W-2*M)/NX;
   for(const a of arrows){
     if(a.anim){
       a.t+=.2+a.t*.035;
       const h=pts(a)[Math.min(a.path.length-1+Math.floor(a.t),pts(a).length-1)];
       if(Math.random()<.5&&h)parts.push({x:m+h[0]*cs,y:m+h[1]*cs,vx:(Math.random()-.5)*2,vy:(Math.random()-.5)*2,l:.7,c:a.col,r:4});
-      if(a.t>N+a.path.length+1){a.gone=true;a.anim=false;check()}
+      if(a.t>Math.max(NX,NY)+a.path.length+1){a.gone=true;a.anim=false;check()}
     }
     if(a.shake>0)a.shake--;
   }
@@ -204,13 +208,13 @@ function check(){
     const el=Math.round(tEnd-tStart);let nr=false;
     if(REC[level]==null||el<REC[level]){REC[level]=el;nr=true;try{localStorage.setItem('arrowsRec',JSON.stringify(REC))}catch(e){}updRec()}
     const tmsg='\n⏱ '+fmt(el)+(nr?'  🏆 Nouveau record !':'  (record '+fmt(REC[level])+')');
-    for(let i=0;i<8;i++)setTimeout(()=>burst(Math.random()*W,Math.random()*W*.7,PAL[i%PAL.length],30),i*120);
+    for(let i=0;i<8;i++)setTimeout(()=>burst(Math.random()*W,Math.random()*H*.7,PAL[i%PAL.length],30),i*120);
     score+=100*level;updScore();best=Math.max(best,level+1);save();
     show('Niveau '+level+' terminé ! 🎉\nScore '+score+tmsg,'Niveau suivant',()=>{level++;start(false)});
   }
 }
 function show(t,b,f){$('mt').innerText=t;$('mb').textContent=b;$('mb').onclick=()=>{ac();$('msg').style.display='none';f()};setTimeout(()=>$('msg').style.display='flex',700)}
-function center(a){const m=40,cs=(W-2*m)/N,[x,y]=a.path[a.path.length-1];return[m+(x+.5)*cs,m+(y+.5)*cs]}
+function center(a){const m=M,cs=(W-2*M)/NX,[x,y]=a.path[a.path.length-1];return[m+(x+.5)*cs,m+(y+.5)*cs]}
 function hit(a){
   if(state!=='play'||a.anim)return;
   ac();hintId=null;if(!tStart)tStart=performance.now();
@@ -226,7 +230,7 @@ function hit(a){
 }
 function pick(e){
   const r=cv.getBoundingClientRect(),k=W/r.width,px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k;
-  const m=40,cs=(W-2*m)/N;let best=null,bd=cs*.5;
+  const m=M,cs=(W-2*M)/NX;let best=null,bd=cs*.5;
   for(const a of arrows){
     if(a.gone||a.anim)continue;
     const w=window_(pts(a),a.t,a.t+a.path.length-1);
